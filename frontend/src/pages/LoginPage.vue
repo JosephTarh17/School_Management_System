@@ -80,6 +80,7 @@ const isSubmitting = ref(false)
 const errorMessage = ref('')
 const fieldErrors = reactive({ email: '', password: '' })
 const mfaRequired = ref(false)
+const mfaMustChangePassword = ref(false)
 const challengeToken = ref('')
 const mfaCode = ref('')
 const { language } = useLanguage()
@@ -106,10 +107,13 @@ const handleLogin = async () => {
     const user = await authStore.login(email.value, password.value)
     if (user?.mfaRequired) {
       mfaRequired.value = true
+      mfaMustChangePassword.value = user.mustChangePassword
       challengeToken.value = user.challengeToken
       return
     }
-    const redirectPath = route.query.redirect || homeForRole(user.role)
+    const redirectPath = user.must_change_password
+      ? { path: '/profile', query: { security: 'required' } }
+      : route.query.redirect || homeForRole(user.role)
     router.push(redirectPath)
   } catch (error) {
     errorMessage.value = error.message || 'Unable to sign in. Check your credentials and try again.'
@@ -127,7 +131,10 @@ const handleMfa = async () => {
   isSubmitting.value = true
   try {
     const user = await authStore.completeMfa(challengeToken.value, mfaCode.value)
-    router.push(route.query.redirect || homeForRole(user.role))
+    const redirectPath = mfaMustChangePassword.value || user.must_change_password
+      ? { path: '/profile', query: { security: 'required' } }
+      : route.query.redirect || homeForRole(user.role)
+    router.push(redirectPath)
   } catch (error) {
     errorMessage.value = error.message || 'Unable to verify the MFA code.'
   } finally {
@@ -137,6 +144,7 @@ const handleMfa = async () => {
 
 function resetMfa() {
   mfaRequired.value = false
+  mfaMustChangePassword.value = false
   challengeToken.value = ''
   mfaCode.value = ''
   errorMessage.value = ''

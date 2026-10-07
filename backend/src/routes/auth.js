@@ -192,12 +192,12 @@ router.post('/login', asyncRoute(async (req, res) => {
   user.__login_password = password
   if (user.role === 'administrator' && user.mfa_enabled) {
     await markLogin(user, req)
-    return res.json({ data: { mfa_required: true, challenge_token: signMfaChallenge(user) } })
+    return res.json({ data: { mfa_required: true, must_change_password: user.must_change_password, challenge_token: signMfaChallenge(user) } })
   }
   await markLogin(user, req)
   await auditLogin(req, 'LOGIN_SUCCEEDED', 200, user.user_id, { role: user.role })
   const token = await issueSession(user, req, res)
-  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role } } })
+  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role, must_change_password: user.must_change_password } } })
 }))
 
 router.post('/mfa/verify', asyncRoute(async (req, res) => {
@@ -211,7 +211,7 @@ router.post('/mfa/verify', asyncRoute(async (req, res) => {
   if (!valid) throw new ApiError(401, 'Invalid MFA code')
   const token = await issueSession(user, req, res)
   await auditLogin(req, 'LOGIN_SUCCEEDED', 200, user.user_id, { role: user.role, mfa_verified: true })
-  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role } } })
+  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role, must_change_password: user.must_change_password } } })
 }))
 
 router.post('/refresh', requireAuth, asyncRoute(async (req, res) => {

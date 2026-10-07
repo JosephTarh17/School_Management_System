@@ -98,7 +98,13 @@ export const authStore = {
 
   async login(email, password) {
     const result = await loginRequest(email, password)
-    if (result.ok && result.data?.mfa_required && result.data?.challenge_token) return { mfaRequired: true, challengeToken: result.data.challenge_token }
+    if (result.ok && result.data?.mfa_required && result.data?.challenge_token) {
+      return {
+        mfaRequired: true,
+        mustChangePassword: Boolean(result.data.must_change_password),
+        challengeToken: result.data.challenge_token,
+      }
+    }
     if (!result.ok || !result.token) throw new Error(result.error || result.message || 'Unable to sign in')
     state.token = result.token
     state.user = profileRecord(result.data?.user || result.user)
