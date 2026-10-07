@@ -29,3 +29,10 @@ if (!payload || payload.role !== 'service_role') {
 }
 
 export const supabase = createClient(supabaseUrl, supabaseServiceRoleKey)
+
+export function createSupabaseAuthClient() {
+  if (!process.env.SUPABASE_ANON_KEY) return null
+  return createClient(supabaseUrl, process.env.SUPABASE_ANON_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  })
+}

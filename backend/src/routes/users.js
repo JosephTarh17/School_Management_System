@@ -383,11 +383,17 @@ router.post('/me/change-password', asyncRoute(async (req, res) => {
 
   const { data: user, error: userError } = await supabase
     .from('user_account')
-    .select('user_id,password_hash')
+    .select('user_id,password_hash,supabase_user_id')
     .eq('user_id', req.user.user_id)
     .maybeSingle()
   if (userError) throw userError
   if (!user?.password_hash || !await verifyPassword(user.password_hash, currentPassword)) throw new ApiError(401, 'Current password is incorrect')
+
+  if (process.env.SUPABASE_USE_AUTH === 'true') {
+    if (!user.supabase_user_id) throw new ApiError(409, 'This account has not been migrated to Supabase Auth')
+    const { error: authError } = await supabase.auth.admin.updateUserById(user.supabase_user_id, { password: newPassword })
+    if (authError) throw authError
+  }
 
   const password_hash = await hashPassword(newPassword)
   const { error: updateError } = await supabase

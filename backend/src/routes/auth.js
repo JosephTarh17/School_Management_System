@@ -1,6 +1,6 @@
 import express from 'express'
 import { generateSecret, generateURI, verify as verifyTotp } from 'otplib'
-import { supabase } from '../supabaseClient.js'
+import { createSupabaseAuthClient, supabase } from '../supabaseClient.js'
 import { ApiError, asText, asyncRoute, sendData } from '../lib/api.js'
 import { clearAuthCookie, requireAuth, requireRole, signAccessToken, signMfaChallenge, verifyAccessToken, verifyMfaChallenge, setAuthCookie } from '../middleware/auth.js'
 import { decryptSecret, encryptSecret, hashPassword, isArgon2Hash, verifyPassword } from '../lib/security.js'
@@ -12,7 +12,7 @@ const router = express.Router()
 const attempts = new Map()
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const MAX_LOGIN_ATTEMPTS = 5
-const publicUserFields = 'user_id,email,password_hash,password_algorithm,role,mfa_enabled,mfa_secret_enc,mfa_pending_secret_enc,disabled_at,must_change_password,first_login_at,mfa_reset_required,suspension_until,account_expires_at,account_status_reason,failed_login_count,last_failed_login,last_login_ip,last_login_user_agent'
+const publicUserFields = 'user_id,email,password_hash,password_algorithm,role,mfa_enabled,mfa_secret_enc,mfa_pending_secret_enc,disabled_at,must_change_password,first_login_at,mfa_reset_required,suspension_until,account_expires_at,account_status_reason,failed_login_count,last_failed_login,last_login_ip,last_login_user_agent,supabase_user_id'
 
 function loginKey(req, email) { return `${req.ip}:${email}` }
 function assertLoginAllowed(key) {
@@ -76,6 +76,63 @@ async function markLogin(user, req) {
   if (error) throw error
 }
 
+async function migrateLegacyLogin(user, password) {
+  const admin = supabase.auth.admin
+  let authUserId = user.supabase_user_id
+  let createdUser = false
+
+  if (authUserId) {
+    const { error } = await admin.updateUserById(authUserId, { password })
+    if (error) throw error
+  } else {
+    const { data, error } = await admin.createUser({
+      email: user.email,
+      password,
+      email_confirm: true,
+      user_metadata: { application_user_id: user.user_id },
+    })
+    if (error) {
+      const existing = await findAuthUserByEmail(user.email)
+      if (!existing) throw error
+      const { error: updateError } = await admin.updateUserById(existing.id, {
+        password,
+        email_confirm: true,
+        user_metadata: { ...existing.user_metadata, application_user_id: user.user_id },
+      })
+      if (updateError) throw updateError
+      authUserId = existing.id
+    } else {
+      authUserId = data.user?.id
+      createdUser = true
+    }
+    if (!authUserId) throw new Error('Supabase Auth did not return the created user ID')
+  }
+
+  const { error: mappingError } = await supabase
+    .from('user_account')
+    .update({ supabase_user_id: authUserId, must_change_password: true })
+    .eq('user_id', user.user_id)
+  if (mappingError) {
+    if (createdUser) {
+      const { error: cleanupError } = await admin.deleteUser(authUserId)
+      if (cleanupError) console.error('Could not remove unmapped Supabase Auth user after mapping failure:', cleanupError.message)
+    }
+    throw mappingError
+  }
+
+  user.supabase_user_id = authUserId
+  user.must_change_password = true
+}
+
+async function findAuthUserByEmail(email) {
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 })
+    if (error) throw error
+    const match = data.users.find((candidate) => candidate.email?.toLowerCase() === email.toLowerCase())
+    if (match || data.users.length < 1000) return match || null
+  }
+}
+
 async function verifyTotpSecret(secret, code) {
   const result = await verifyTotp({ secret, token: code })
   return Boolean(result?.valid)
@@ -89,12 +146,47 @@ router.post('/login', asyncRoute(async (req, res) => {
   const key = loginKey(req, email)
   assertLoginAllowed(key)
   const user = await loadUserByEmail(email)
-  const valid = user?.password_hash ? await verifyPassword(user.password_hash, password) : false
-  if (!user || !valid || user.disabled_at) {
-    if (user) await markFailedLogin(user, req)
+  if (!user || user.disabled_at) {
     await auditLogin(req, 'LOGIN_FAILED', 401, user?.user_id || null, { email, reason: user?.disabled_at ? 'disabled_account' : 'invalid_credentials' })
     recordFailedLogin(key)
     throw new ApiError(401, 'Invalid email or password')
+  }
+
+  const useSupabaseAuth = process.env.SUPABASE_USE_AUTH === 'true'
+  if (useSupabaseAuth) {
+    const authClient = createSupabaseAuthClient()
+    if (!authClient) throw new ApiError(500, 'SUPABASE_ANON_KEY must be configured to use Supabase Auth')
+    if (user.supabase_user_id) {
+      const { data, error } = await authClient.auth.signInWithPassword({ email, password })
+      if (data?.user?.id !== user.supabase_user_id || !data.session) {
+        const canMigrateLegacyCredential = user.must_change_password && user.password_hash && await verifyPassword(user.password_hash, password)
+        if (!canMigrateLegacyCredential) {
+          if (error && error.status !== 400) throw error
+          await markFailedLogin(user, req)
+          await auditLogin(req, 'LOGIN_FAILED', 401, user.user_id, { email, reason: 'invalid_credentials' })
+          recordFailedLogin(key)
+          throw new ApiError(401, 'Invalid email or password')
+        }
+        await migrateLegacyLogin(user, password)
+      }
+    } else {
+      const valid = user.password_hash ? await verifyPassword(user.password_hash, password) : false
+      if (!valid) {
+        await markFailedLogin(user, req)
+        await auditLogin(req, 'LOGIN_FAILED', 401, user.user_id, { email, reason: 'invalid_credentials' })
+        recordFailedLogin(key)
+        throw new ApiError(401, 'Invalid email or password')
+      }
+      await migrateLegacyLogin(user, password)
+    }
+  } else {
+    const valid = user?.password_hash ? await verifyPassword(user.password_hash, password) : false
+    if (!valid) {
+      await markFailedLogin(user, req)
+      await auditLogin(req, 'LOGIN_FAILED', 401, user.user_id, { email, reason: 'invalid_credentials' })
+      recordFailedLogin(key)
+      throw new ApiError(401, 'Invalid email or password')
+    }
   }
   attempts.delete(key)
   user.__login_password = password

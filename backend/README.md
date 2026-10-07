@@ -78,6 +78,12 @@ Required variables include:
 - `PORT`
 - Optional `CINETPAY_*` variables for payment integration
 
+Optional auth configuration:
+
+- `SUPABASE_ANON_KEY` — required for Supabase Auth email/password sign-in.
+- `SUPABASE_USE_AUTH` (default `false`) — set to `true` to migrate accounts on first successful sign-in with their existing password. The backend creates or synchronizes a Supabase Auth account, records its ID in `user_account.supabase_user_id`, and requires the user to choose a new password. Later sign-ins are verified by Supabase Auth. The password-change endpoint updates both Supabase Auth and the local account record.
+- Before enabling this setting, apply `db/migrations/032_add_supabase_user_id.sql` and test with a staging account. The service role key remains backend-only.
+
 ## Local development
 
 ```bash

@@ -61,7 +61,7 @@
 
     <div v-if="currentUser?.must_change_password || currentUser?.mfa_reset_required" class="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm" role="alert">
       <h2 class="font-bold text-amber-950">Security action required</h2>
-      <p v-if="currentUser?.must_change_password" class="mt-1 text-sm text-amber-900">Change the temporary password before using the rest of the system.</p>
+      <p v-if="currentUser?.must_change_password" class="mt-1 text-sm text-amber-900">Choose a new password before using the rest of the system.</p>
       <p v-if="currentUser?.mfa_reset_required" class="mt-1 text-sm text-amber-900">An administrator reset your MFA enrollment. Set up MFA again below before continuing.</p>
     </div>
 
