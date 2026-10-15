@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
+    "create-owner": "node scripts/create-owner.js",
     "test": "mocha --recursive --exit"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 import express from 'express'
 import { randomBytes } from 'node:crypto'
 import { supabase } from '../supabaseClient.js'
-import { requireAuth, requireRole } from '../middleware/auth.js'
+import { requireAuth, requireOwner, requireRole } from '../middleware/auth.js'
 import { ENUMS, ApiError, asDate, asEnum, asText, asUuid, asyncRoute, sendData } from '../lib/api.js'
 import { hashPassword, verifyPassword } from '../lib/security.js'
 import { revokeAllUserSessions } from '../lib/sessions.js'
@@ -16,6 +16,13 @@ router.use(asyncRoute(async (req, res, next) => {
   next()
 }))
 const publicFields = 'user_id,email,role,mfa_enabled,created_at,last_login,disabled_at,must_change_password,first_login_at,mfa_reset_required,suspension_until,account_expires_at,account_status_reason,failed_login_count,last_failed_login,last_login_ip,last_login_user_agent'
+
+async function assertOwnerTargetHidden(userId, actorIsOwner) {
+  if (actorIsOwner) return
+  const { data, error } = await supabase.from('user_account').select('is_owner').eq('user_id', userId).maybeSingle()
+  if (error) throw error
+  if (data?.is_owner) throw new ApiError(404, 'User account not found')
+}
 
 async function accountNotificationRecipients(userId, role) {
   if (role !== 'student') return [userId]
@@ -76,6 +83,18 @@ router.get('/', requireRole('administrator'), asyncRoute(async (req, res) => {
   const { data, error } = await supabase
     .from('user_account')
     .select(`${publicFields}, student(student_id,full_name,class_level), teacher(teacher_id,full_name,email,department), guardian(guardian_id,full_name,email,phone,relationship), administrator(administrator_id,full_name,department)`)
+    .eq('is_owner', false)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return sendData(res, data)
+}))
+
+router.get('/owner/admins', requireOwner, asyncRoute(async (req, res) => {
+  const { data, error } = await supabase
+    .from('user_account')
+    .select(`${publicFields}, administrator(administrator_id,full_name,department)`)
+    .eq('role', 'administrator')
+    .eq('is_owner', false)
     .order('created_at', { ascending: false })
   if (error) throw error
   return sendData(res, data)
@@ -84,16 +103,18 @@ router.get('/', requireRole('administrator'), asyncRoute(async (req, res) => {
 router.get('/me', asyncRoute(async (req, res) => {
   const { data, error } = await supabase
     .from('user_account')
-    .select(`${publicFields}, student(*), teacher(*), guardian(*), administrator(*)`)
+    .select(`${publicFields}, is_owner, student(*), teacher(*), guardian(*), administrator(*)`)
     .eq('user_id', req.user.user_id)
     .maybeSingle()
   if (error) throw error
   if (!data) throw new ApiError(404, 'User not found')
+  if (!data.is_owner) delete data.is_owner
   return sendData(res, data)
 }))
 
 router.patch('/:userId/status', requireRole('administrator'), asyncRoute(async (req, res) => {
   const userId = asUuid(req.params.userId, 'userId')
+  await assertOwnerTargetHidden(userId, req.user.is_owner === true)
   const { enabled, reason } = parseAccountStatusChange(req.body)
   const { data: target, error: targetError } = await supabase
     .from('user_account')
@@ -160,10 +181,12 @@ router.patch('/:userId/status', requireRole('administrator'), asyncRoute(async (
 
 router.patch('/:userId/lifecycle', requireRole('administrator'), asyncRoute(async (req, res) => {
   const userId = asUuid(req.params.userId, 'userId')
+  await assertOwnerTargetHidden(userId, req.user.is_owner === true)
   const { reason, suspensionUntil, accountExpiresAt } = parseAccountLifecycleChange(req.body)
-  const { data: target, error: targetError } = await supabase.from('user_account').select('user_id,email,role,disabled_at,suspension_until,account_expires_at').eq('user_id', userId).maybeSingle()
+  const { data: target, error: targetError } = await supabase.from('user_account').select('user_id,email,role,is_owner,disabled_at,suspension_until,account_expires_at').eq('user_id', userId).maybeSingle()
   if (targetError) throw targetError
   if (!target) throw new ApiError(404, 'User account not found')
+  if (target.is_owner && target.user_id === req.user.user_id && accountExpiresAt) throw new ApiError(400, 'The system owner account cannot be given an expiration date')
   let activeAdministratorCount = null
   if (suspensionUntil && target.role === 'administrator') {
     const { count, error: countError } = await supabase.from('user_account').select('user_id', { count: 'exact', head: true }).eq('role', 'administrator').is('disabled_at', null)
@@ -209,6 +232,7 @@ router.post('/:userId/reset-mfa', requireRole('administrator'), asyncRoute(async
   const userId = asUuid(req.params.userId, 'userId')
   const { reason } = parseAdministrativeReason(req.body)
   if (req.user.user_id === userId) throw new ApiError(400, 'Use your current MFA code to manage your own MFA')
+  await assertOwnerTargetHidden(userId, req.user.is_owner === true)
   const { data: target, error: targetError } = await supabase.from('user_account').select('user_id,email,role').eq('user_id', userId).maybeSingle()
   if (targetError) throw targetError
   if (!target) throw new ApiError(404, 'User account not found')
@@ -230,6 +254,7 @@ router.post('/:userId/force-logout', requireRole('administrator'), asyncRoute(as
   const userId = asUuid(req.params.userId, 'userId')
   const { reason } = parseAdministrativeReason(req.body)
   if (req.user.user_id === userId) throw new ApiError(400, 'Use the normal logout action for your own account')
+  await assertOwnerTargetHidden(userId, req.user.is_owner === true)
   const { data: target, error: targetError } = await supabase.from('user_account').select('user_id,email,role').eq('user_id', userId).maybeSingle()
   if (targetError) throw targetError
   if (!target) throw new ApiError(404, 'User account not found')
@@ -250,6 +275,7 @@ router.post('/:userId/reset-password', requireRole('administrator'), asyncRoute(
   const userId = asUuid(req.params.userId, 'userId')
   const { reason } = parseAdministrativeReason(req.body)
   if (req.user.user_id === userId) throw new ApiError(400, 'Use the change-password feature for your own account')
+  await assertOwnerTargetHidden(userId, req.user.is_owner === true)
   const { data: target, error: targetError } = await supabase.from('user_account').select('user_id,email,role').eq('user_id', userId).maybeSingle()
   if (targetError) throw targetError
   if (!target) throw new ApiError(404, 'User account not found')
@@ -277,9 +303,11 @@ router.post('/:userId/reset-password', requireRole('administrator'), asyncRoute(
 router.get('/:userId', asyncRoute(async (req, res) => {
   const userId = asUuid(req.params.userId, 'userId')
   if (req.user.role !== 'administrator' && req.user.user_id !== userId) throw new ApiError(403, 'You do not have permission to view this user')
-  const { data, error } = await supabase.from('user_account').select(`${publicFields}, student(*), teacher(*), guardian(*), administrator(*)`).eq('user_id', userId).maybeSingle()
+  await assertOwnerTargetHidden(userId, req.user.is_owner === true)
+  const { data, error } = await supabase.from('user_account').select(`${publicFields}, is_owner, student(*), teacher(*), guardian(*), administrator(*)`).eq('user_id', userId).maybeSingle()
   if (error) throw error
   if (!data) throw new ApiError(404, 'User not found')
+  if (!data.is_owner) delete data.is_owner
   return sendData(res, data)
 }))
 

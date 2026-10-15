@@ -39,6 +39,7 @@ The implementation is now feature-complete for the current project scope and ref
 
 - User login, logout, refresh, and session validation
 - Role-based route protection for `administrator`, `teacher`, `student`, and `guardian`
+- A separately provisioned system Owner account protected from regular administrator account actions
 - Account lifecycle maintenance and password-change flow enforcement
 - Argon2id password hashing and legacy hash migration support
 - Administrator MFA enrollment and verification

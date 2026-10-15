@@ -25,6 +25,8 @@ Run the files in this order in a development or test Supabase project:
 17. `migrations/025_class_location_booking_conflicts.sql` enables `btree_gist`, checks for existing overlapping class-session bookings, and adds a PostgreSQL exclusion constraint preventing overlapping time ranges in the same room or class location. Back-to-back sessions are allowed because the time range uses `[)` semantics.
 18. `migrations/026_staff_tracking.sql` creates administrator-managed teaching and non-teaching staff records, backfills existing teacher profiles without creating duplicate accounts, adds one-record-per-day staff attendance, and adds leave requests with administrator review status.
 19. `migrations/027_atomic_teacher_staff_creation.sql` creates a service-role-only database function that atomically creates a new teacher user account, teacher profile, and linked teaching staff record from administrator-provided details.
+20. `migrations/028_timetable_course_hours_events.sql` through `migrations/032_add_supabase_user_id.sql` add scheduling, account lifecycle, guardian engagement, atomic non-teaching-account creation, and optional Supabase Auth identity mapping.
+21. `migrations/033_protected_system_owner.sql` adds a single protected owner flag and a service-role-only one-time provisioning function. Apply this migration before deploying the matching backend and frontend code.
 
 Migration 023 should be applied after migration 022. Migration 024 should be applied after migration 023 and before testing new catalog-course creation. Migration 025 should be applied after migration 024; if it stops because existing overlapping sessions are found, resolve those duplicate bookings first and rerun the complete migration. Migration 026 should be applied after migration 025; it backfills existing teachers into `staff_member` and does not create new user accounts. Migration 027 should be applied after migration 026 before creating new teaching staff through the Staff Management page. Staff attendance, leave, and new teaching-account creation mutations are administrator-only. Announcement publication, event notification fanout, and staff operations are handled by the backend service-role connection; the frontend never queries Supabase directly.
 
@@ -35,6 +37,14 @@ Run each file as a complete script. Before applying the migration to an existing
 ## Development accounts
 
 Development seed accounts, if used, must be configured and rotated outside the repository. This README intentionally contains no usernames, passwords, API keys, service-role keys, or JWT secrets. Never commit credentials to source control.
+
+### Provisioning the protected system owner
+
+After applying migration 033 and configuring the backend `.env`, run `npm run create-owner -- owner@example.edu "Owner Full Name"` from `backend/` in a trusted interactive terminal. Enter and confirm a temporary password of at least 16 characters at the hidden prompts. The command uses the backend service-role key and the one-time database function; it cannot create a second owner. The owner must sign in through the normal login page, change the temporary password, and enroll MFA. Never run this command in a public environment or expose the service-role key.
+
+The owner is stored as an administrator for compatibility with existing school-management permissions, with a separate protected `is_owner` database flag. Normal administrator account lists omit the owner, target-user management endpoints return not found for it, and only the owner can access the owner-admin overview endpoint. No public account-creation request can set the flag.
+
+If the owner loses access, recovery must be performed by a trusted deployment/database operator using the protected Supabase service-role environment and a verified identity check. There is deliberately no public recovery endpoint or second-owner shortcut; ordinary administrators cannot reset the Owner's password or MFA.
 
 ## Backend expectations
 

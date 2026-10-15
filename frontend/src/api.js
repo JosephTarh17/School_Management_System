@@ -126,6 +126,10 @@ export async function fetchUsers(token) {
   return requestJson('/users', { token })
 }
 
+export async function fetchOwnerAdmins(token) {
+  return requestJson('/users/owner/admins', { token })
+}
+
 export async function updateUserStatus(token, userId, body) {
   return requestJson(`/users/${userId}/status`, { method: 'PATCH', token, body })
 }

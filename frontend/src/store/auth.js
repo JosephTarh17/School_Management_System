@@ -14,6 +14,8 @@ function profileRecord(profile) {
     ...profile,
     id: profile.user_id,
     name,
+    is_owner: profile.is_owner === true,
+    mfa_reset_required: Boolean(profile.mfa_reset_required || (profile.is_owner && !profile.mfa_enabled)),
     avatar: name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
     role: String(profile.role || '').toLowerCase(),
     profile: roleProfile || null,

@@ -19,6 +19,17 @@ router.get('/', asyncRoute(async (req, res) => {
     .order('created_at', { ascending: false })
     .limit(limit)
 
+  if (req.user.is_owner !== true) {
+    query = query.neq('action', 'SYSTEM_OWNER_PROVISIONED')
+    const { data: owner, error: ownerError } = await supabase.from('user_account').select('user_id').eq('is_owner', true).maybeSingle()
+    if (ownerError) throw new ApiError(500, 'Unable to load audit logs')
+    if (owner) {
+      query = query
+        .or(`actor_user_id.is.null,actor_user_id.neq.${owner.user_id}`)
+        .or(`resource_id.is.null,resource_id.neq.${owner.user_id}`)
+        .or(`request_path.is.null,request_path.not.ilike.*${owner.user_id}*`)
+    }
+  }
   if (action) query = query.ilike('action', `%${action}%`)
   if (resourceType) query = query.eq('resource_type', resourceType)
   if (resourceId) query = query.eq('resource_id', resourceId)

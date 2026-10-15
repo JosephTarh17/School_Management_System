@@ -31,7 +31,7 @@ export function getJwtSecret() {
 export function signAccessToken(user, sessionId = randomUUID()) {
   if (!user?.user_id || !user?.email || !user?.role) throw new ApiError(500, 'Cannot create a session for an incomplete user')
   return jwt.sign(
-    { user_id: user.user_id, email: user.email, role: user.role, token_type: 'access', instance_id: SESSION_INSTANCE_ID, session_id: sessionId },
+    { user_id: user.user_id, email: user.email, role: user.role, ...(user.is_owner === true ? { is_owner: true } : {}), token_type: 'access', instance_id: SESSION_INSTANCE_ID, session_id: sessionId },
     getJwtSecret(),
     { algorithm: JWT_ALGORITHM, expiresIn: DEFAULT_EXPIRES_IN, issuer: JWT_ISSUER, audience: JWT_AUDIENCE, jwtid: randomUUID() }
   )
@@ -71,13 +71,17 @@ function extractToken(req) {
 }
 
 async function assertAccountAccessAllowed(userId, req) {
-  const { data: account, error } = await supabase.from('user_account').select('disabled_at,must_change_password,mfa_reset_required,role').eq('user_id', userId).maybeSingle()
+  const { data: account, error } = await supabase.from('user_account').select('disabled_at,must_change_password,mfa_reset_required,role,is_owner').eq('user_id', userId).maybeSingle()
   if (error) throw error
   if (!account || account.disabled_at) throw new ApiError(401, 'Account is disabled or unavailable')
+  if (req.user.role !== account.role || Boolean(req.user.is_owner) !== Boolean(account.is_owner)) {
+    throw new ApiError(401, 'Account permissions have changed; sign in again')
+  }
   const fullPath = `${req.baseUrl || ''}${req.path || ''}`
   if (!ACCOUNT_SETUP_PATHS.has(fullPath)) {
     if (account.must_change_password) throw new ApiError(403, 'Password change required before continuing')
     if (account.role === 'administrator' && account.mfa_reset_required) throw new ApiError(403, 'MFA setup required before continuing')
+    if (account.is_owner && !account.mfa_enabled) throw new ApiError(403, 'MFA setup required before continuing')
   }
   return account
 }
@@ -107,6 +111,12 @@ export function requireRole(...roles) {
     if (!roles.includes(req.user.role)) return next(new ApiError(403, 'You do not have permission to perform this action'))
     return next()
   }
+}
+
+export function requireOwner(req, res, next) {
+  if (!req.user) return next(new ApiError(401, 'Authentication required'))
+  if (req.user.is_owner !== true) return next(new ApiError(403, 'You do not have permission to perform this action'))
+  return next()
 }
 
 export function setAuthCookie(res, token) {

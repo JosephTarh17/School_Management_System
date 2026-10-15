@@ -96,6 +96,12 @@ const routes = [
     meta: { requiresAuth: true, roles: ['administrator'] }
   },
   {
+    path: '/owner-console',
+    name: 'OwnerConsole',
+    component: () => import('../pages/OwnerConsole.vue'),
+    meta: { requiresAuth: true, roles: ['administrator'], ownerOnly: true }
+  },
+  {
     path: '/guardian-management',
     name: 'GuardianManagement',
     component: () => import('../pages/GuardianManagement.vue'),
@@ -232,6 +238,7 @@ router.beforeEach((to, from, next) => {
 
   // If user is logged in and visits login/signup, redirect to their home portal
   if ((to.name === 'Login' || to.name === 'SignUp') && isAuth) {
+    if (authStore.user.value?.is_owner) return next({ name: 'OwnerConsole' })
     if (role === 'student') return next({ name: 'StudentPortal' })
     if (role === 'administrator') return next({ name: 'AdminDashboard' })
     if (role === 'guardian') return next({ name: 'GuardianPortal' })
@@ -244,10 +251,13 @@ router.beforeEach((to, from, next) => {
   }
 
   if (to.name === 'Dashboard' && role === 'administrator') {
-    return next({ name: 'AdminDashboard' })
+    return next({ name: authStore.user.value?.is_owner ? 'OwnerConsole' : 'AdminDashboard' })
   }
   if (to.name === 'Dashboard' && role === 'guardian') {
     return next({ name: 'GuardianPortal' })
+  }
+  if (to.meta.ownerOnly && authStore.user.value?.is_owner !== true) {
+    return next({ name: role === 'administrator' ? 'AdminDashboard' : 'Dashboard' })
   }
 
   const securityUser = authStore.user.value

@@ -89,6 +89,7 @@ onMounted(() => nextTick(() => refreshLanguageTranslation()))
 watch(language, () => nextTick(() => refreshLanguageTranslation()))
 
 const homeForRole = (role) => {
+  if (authStore.user.value?.is_owner) return '/owner-console'
   if (role === 'student') return '/student-portal'
   if (role === 'guardian') return '/profile'
   if (role === 'administrator') return '/admin-dashboard'

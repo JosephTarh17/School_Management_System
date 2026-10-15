@@ -74,11 +74,12 @@ const closeMobile = () => emit('close')
 const currentUser = computed(() => authStore.user.value)
 const isStudent = computed(() => authStore.userRole.value === 'student')
 const isAdministrator = computed(() => authStore.userRole.value === 'administrator')
+const isOwner = computed(() => authStore.user.value?.is_owner === true)
 const isTeacher = computed(() => authStore.userRole.value === 'teacher')
 const isGuardian = computed(() => authStore.userRole.value === 'guardian')
 const homeRoute = computed(() => {
   if (isStudent.value) return '/student-portal'
-  if (isAdministrator.value) return '/admin-dashboard'
+  if (isAdministrator.value) return isOwner.value ? '/owner-console' : '/admin-dashboard'
   if (isGuardian.value) return '/guardian-portal'
   return '/dashboard'
 })
@@ -113,6 +114,7 @@ const administratorMenuGroups = [
     title: 'Core Portals',
     items: [
       { label: 'Admin Dashboard', path: '/admin-dashboard', icon: 'admin_panel_settings' },
+      ...(isOwner.value ? [{ label: 'Owner Console', path: '/owner-console', icon: 'verified_user' }] : []),
       { label: 'Announcements', path: '/announcements', icon: 'campaign' },
       { label: 'Operations Calendar', path: '/calendar', icon: 'today' },
       { label: 'Student Enrollment', path: '/student-enrollment', icon: 'how_to_reg' },

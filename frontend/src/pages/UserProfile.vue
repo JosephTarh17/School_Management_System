@@ -62,7 +62,7 @@
     <div v-if="currentUser?.must_change_password || currentUser?.mfa_reset_required" class="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm" role="alert">
       <h2 class="font-bold text-amber-950">Security action required</h2>
       <p v-if="currentUser?.must_change_password" class="mt-1 text-sm text-amber-900">Choose a new password before using the rest of the system.</p>
-      <p v-if="currentUser?.mfa_reset_required" class="mt-1 text-sm text-amber-900">An administrator reset your MFA enrollment. Set up MFA again below before continuing.</p>
+      <p v-if="currentUser?.mfa_reset_required" class="mt-1 text-sm text-amber-900">{{ currentUser?.is_owner ? 'MFA is required for your protected owner account. Set it up below before continuing.' : 'An administrator reset your MFA enrollment. Set up MFA again below before continuing.' }}</p>
     </div>
 
     <div v-if="currentUser" class="bg-white rounded-xl border border-border-subtle p-6 shadow-xs space-y-4">
@@ -108,7 +108,7 @@
           <button @click="confirmMfaEnrollment" :disabled="mfaBusy" class="btn-primary px-4 py-2 text-white text-xs font-semibold disabled:opacity-60">Verify</button>
         </div>
       </div>
-      <div v-if="mfaEnabled" class="flex gap-2">
+      <div v-if="mfaEnabled && !currentUser?.is_owner" class="flex gap-2">
         <input v-model.trim="disableCode" inputmode="numeric" maxlength="8" placeholder="Current MFA code" class="flex-1 px-3 py-2 text-sm border border-slate-200 rounded-lg" />
         <button @click="turnOffMfa" :disabled="mfaBusy" class="btn-danger px-4 py-2 text-xs font-semibold">Disable MFA</button>
       </div>

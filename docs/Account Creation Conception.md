@@ -10,7 +10,7 @@ The feature closes the current gap in which Account Management can manage existi
 
 | Actor | Allowed action | Boundary |
 |---|---|---|
-| Administrator | Create Student, Guardian, or Administrator accounts; receive a one-time temporary password; review the result. | Must be authenticated as an Administrator. The action is audited. |
+| Administrator | Create Student, Guardian, or Administrator accounts; receive a one-time temporary password; review the result. | Must be authenticated as an Administrator. The action is audited. Cannot create or manage the protected system-owner account. |
 | Teacher | No account creation. | Teacher creation remains an Administrator-only Staff Management action. |
 | Student | No account creation. | Students cannot self-promote or create another account. |
 | Guardian | No account creation. | Guardians cannot create or link accounts from the portal. |
@@ -28,6 +28,8 @@ The workflow creates one `user_account` with role `guardian` and one linked `gua
 ### Administrator
 
 The workflow creates one `user_account` with role `administrator` and one linked `administrator` profile. Required fields are email and full name. Department is optional. The system must preserve the existing last-active-Administrator protection after creation.
+
+The system Owner is provisioned separately through the trusted, one-time backend setup process described in `backend/db/README.md`. It uses the administrator role for compatibility with existing permissions and a separate server-controlled `is_owner` flag. Ordinary account creation never accepts or returns that flag, and administrator lists and target-account actions must not expose or manage the Owner.
 
 ### Teacher
 
@@ -75,6 +77,7 @@ After success, the page displays the generated temporary password exactly once i
 10. The existing teacher/staff creation workflow continues to work without duplicate records.
 11. The last-active-Administrator protection remains functional.
 12. No migration is applied until the SQL function and rollback behavior have been reviewed and tested in Supabase.
+13. The protected Owner is provisioned only by the one-time trusted setup command, is not returned in administrator account lists, and cannot be disabled, suspended, expired, reset, or logged out by an ordinary Administrator.
 
 ## 10. Deliberate exclusions
 

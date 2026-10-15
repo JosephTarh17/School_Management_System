@@ -12,7 +12,7 @@ const router = express.Router()
 const attempts = new Map()
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const MAX_LOGIN_ATTEMPTS = 5
-const publicUserFields = 'user_id,email,password_hash,password_algorithm,role,mfa_enabled,mfa_secret_enc,mfa_pending_secret_enc,disabled_at,must_change_password,first_login_at,mfa_reset_required,suspension_until,account_expires_at,account_status_reason,failed_login_count,last_failed_login,last_login_ip,last_login_user_agent,supabase_user_id'
+const publicUserFields = 'user_id,email,password_hash,password_algorithm,role,is_owner,mfa_enabled,mfa_secret_enc,mfa_pending_secret_enc,disabled_at,must_change_password,first_login_at,mfa_reset_required,suspension_until,account_expires_at,account_status_reason,failed_login_count,last_failed_login,last_login_ip,last_login_user_agent,supabase_user_id'
 
 function loginKey(req, email) { return `${req.ip}:${email}` }
 function assertLoginAllowed(key) {
@@ -197,7 +197,7 @@ router.post('/login', asyncRoute(async (req, res) => {
   await markLogin(user, req)
   await auditLogin(req, 'LOGIN_SUCCEEDED', 200, user.user_id, { role: user.role })
   const token = await issueSession(user, req, res)
-  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role, must_change_password: user.must_change_password } } })
+  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role, ...(user.is_owner === true ? { is_owner: true } : {}), must_change_password: user.must_change_password } } })
 }))
 
 router.post('/mfa/verify', asyncRoute(async (req, res) => {
@@ -211,7 +211,7 @@ router.post('/mfa/verify', asyncRoute(async (req, res) => {
   if (!valid) throw new ApiError(401, 'Invalid MFA code')
   const token = await issueSession(user, req, res)
   await auditLogin(req, 'LOGIN_SUCCEEDED', 200, user.user_id, { role: user.role, mfa_verified: true })
-  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role, must_change_password: user.must_change_password } } })
+  return res.json({ token, data: { token, user: { user_id: user.user_id, email: user.email, role: user.role, ...(user.is_owner === true ? { is_owner: true } : {}), must_change_password: user.must_change_password } } })
 }))
 
 router.post('/refresh', requireAuth, asyncRoute(async (req, res) => {
@@ -229,7 +229,7 @@ router.post('/logout', requireAuth, asyncRoute(async (req, res) => {
 }))
 
 router.get('/session', requireAuth, asyncRoute(async (req, res) => {
-  return sendData(res, { user_id: req.user.user_id, email: req.user.email, role: req.user.role, session_id: req.user.session_id, expires_at: req.user.exp ? new Date(req.user.exp * 1000).toISOString() : null })
+  return sendData(res, { user_id: req.user.user_id, email: req.user.email, role: req.user.role, ...(req.user.is_owner === true ? { is_owner: true } : {}), session_id: req.user.session_id, expires_at: req.user.exp ? new Date(req.user.exp * 1000).toISOString() : null })
 }))
 
 router.post('/mfa/enroll', requireRole('administrator'), asyncRoute(async (req, res) => {
@@ -253,6 +253,7 @@ router.post('/mfa/verify-enrollment', requireRole('administrator'), asyncRoute(a
 }))
 
 router.post('/mfa/disable', requireRole('administrator'), asyncRoute(async (req, res) => {
+  if (req.user.is_owner) throw new ApiError(403, 'MFA cannot be disabled for the system owner')
   const code = asText(req.body?.code, 'code', { max: 12 })
   const user = await loadUserById(req.user.user_id)
   if (!user?.mfa_enabled || !user.mfa_secret_enc || !await verifyTotpSecret(decryptSecret(user.mfa_secret_enc), code)) throw new ApiError(400, 'Valid current MFA code is required')

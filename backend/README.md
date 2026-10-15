@@ -111,3 +111,7 @@ The backend test suite validates core access-control and auth logic:
 cd backend
 npm test
 ```
+
+## Protected system owner
+
+Apply `db/migrations/033_protected_system_owner.sql` before deploying owner-aware code. From `backend/`, run `npm run create-owner -- owner@example.edu "Owner Full Name"` in a trusted interactive terminal and follow the hidden password prompts. This one-time setup creates the protected owner; regular administrators cannot create or manage it. The owner signs in through the normal login page, changes the temporary password, and enrolls MFA. Provisioning is recorded in the audit log, but hidden from regular administrators. If owner access is lost, recovery is reserved for a trusted deployment/database operator—there is no public recovery endpoint or second-owner shortcut. See `db/README.md` for security and migration details.
